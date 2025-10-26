@@ -1,0 +1,355 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local lp = Players.LocalPlayer
+local chr = lp.Character or lp.CharacterAdded:Wait()
+local hum = chr:WaitForChild("Humanoid")
+local hrp = chr:WaitForChild("HumanoidRootPart")
+
+-- Biến điều khiển
+local radius = 30
+local speed = 2.3
+local running = false
+local autoAttack = false
+local autoPickup = true
+local currentTarget = nil
+local orbitAngle = 0
+local noclipEnabled = false
+local healing = false
+local lastHealth = {}
+local menuVisible = true
+
+-- 🌈 GUI chính
+local gui = Instance.new("ScreenGui", lp:WaitForChild("PlayerGui"))
+gui.Name = "PrimeVIP_Menu"
+gui.Enabled = true
+gui.ResetOnSpawn = false
+
+-- 📜 Khung menu
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.new(0, 260, 0, 300)
+frame.Position = UDim2.new(0.5, -130, 0.5, -150)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+frame.BackgroundTransparency = 0.35
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+
+local border = Instance.new("UIStroke", frame)
+border.Thickness = 3
+border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+border.LineJoinMode = Enum.LineJoinMode.Round
+task.spawn(function()
+	while task.wait(0.1) do
+		border.Color = Color3.fromHSV((tick() * 0.3) % 1, 1, 1)
+	end
+end)
+
+-- Tiêu đề PRIME VIP
+local title = Instance.new("TextLabel", frame)
+title.Size = UDim2.new(1, -20, 0, 35)
+title.Position = UDim2.new(0, 10, 0, 5)
+title.Text = "PRIME VIP"
+title.TextScaled = true
+title.Font = Enum.Font.GothamBold
+title.BackgroundTransparency = 1
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+task.spawn(function()
+	while task.wait(0.1) do
+		title.TextColor3 = Color3.fromHSV((tick() * 0.4) % 1, 1, 1)
+	end
+end)
+
+-- 🔘 Nút bật/tắt menu (PRIME)
+local toggleMenuBtn = Instance.new("TextButton", gui)
+toggleMenuBtn.Size = UDim2.new(0, 100, 0, 35)
+toggleMenuBtn.Position = UDim2.new(1, -110, 0, 10)
+toggleMenuBtn.Text = "PRIME"
+toggleMenuBtn.TextScaled = true
+toggleMenuBtn.Font = Enum.Font.GothamBold
+toggleMenuBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+toggleMenuBtn.BackgroundTransparency = 0.2
+toggleMenuBtn.TextColor3 = Color3.new(1, 1, 1)
+toggleMenuBtn.Active = true
+toggleMenuBtn.Draggable = true
+Instance.new("UICorner", toggleMenuBtn).CornerRadius = UDim.new(0, 8)
+
+toggleMenuBtn.MouseButton1Click:Connect(function()
+	menuVisible = not menuVisible
+	if menuVisible then
+		frame.Visible = true
+		frame:TweenPosition(UDim2.new(0.5, -130, 0.5, -150), "Out", "Quad", 0.3, true)
+	else
+		frame:TweenPosition(UDim2.new(0.5, -130, 0.5, -400), "In", "Quad", 0.3, true)
+		task.wait(0.3)
+		frame.Visible = false
+	end
+end)
+
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+-- UI Helper
+local function createButton(text, yPos)
+	local btn = Instance.new("TextButton", frame)
+	btn.Size = UDim2.new(1, -20, 0, 30)
+	btn.Position = UDim2.new(0, 10, 0, yPos)
+	btn.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+	btn.BackgroundTransparency = 0.3
+	btn.TextColor3 = Color3.new(1,1,1)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 15
+	btn.Text = text
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	return btn
+end
+
+local function createLabel(text, yPos)
+	local lbl = Instance.new("TextLabel", frame)
+	lbl.Size = UDim2.new(1, -20, 0, 22)
+	lbl.Position = UDim2.new(0, 10, 0, yPos)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.Gotham
+	lbl.TextColor3 = Color3.new(1,1,1)
+	lbl.Text = text
+	lbl.TextSize = 15
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	return lbl
+end
+
+local function createInput(defaultText, yPos)
+	local box = Instance.new("TextBox", frame)
+	box.Size = UDim2.new(0, 80, 0, 22)
+	box.Position = UDim2.new(1, -90, 0, yPos)
+	box.BackgroundColor3 = Color3.fromRGB(60,60,60)
+	box.BackgroundTransparency = 0.3
+	box.TextColor3 = Color3.new(1,1,1)
+	box.Font = Enum.Font.GothamBold
+	box.TextSize = 15
+	box.Text = tostring(defaultText)
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+	return box
+end
+
+-- Các thành phần giao diện
+local toggle = createButton("BẬT: Đánh Boss", 45)
+local disLabel = createLabel("Khoảng cách:", 85)
+local disInput = createInput(radius, 85)
+local spdLabel = createLabel("Tốc độ quay:", 115)
+local spdInput = createInput(speed, 115)
+local hpLabel = createLabel("Máu mục tiêu: ...", 145)
+local autoBtn = createButton("BẬT: Auto Đánh", 175)
+local pickupBtn = createButton("BẬT: Auto Nhặt", 210)
+local noclipBtn = createButton("BẬT: Noclip", 245)
+
+-- 💥 Hiện damage
+local function showDamage(target, dmg)
+	if not target:FindFirstChild("HumanoidRootPart") then return end
+	local hrp = target.HumanoidRootPart
+	local billboard = Instance.new("BillboardGui")
+	billboard.Size = UDim2.new(0,100,0,50)
+	billboard.Adornee = hrp
+	billboard.AlwaysOnTop = true
+	billboard.StudsOffset = Vector3.new(0, 3, 0)
+	billboard.Parent = target
+	local text = Instance.new("TextLabel", billboard)
+	text.Size = UDim2.new(1,0,1,0)
+	text.BackgroundTransparency = 1
+	text.Text = "-"..tostring(dmg)
+	text.TextColor3 = Color3.fromRGB(255,0,0)
+	text.TextScaled = true
+	text.Font = Enum.Font.GothamBold
+	local tween1 = TweenService:Create(billboard, TweenInfo.new(1, Enum.EasingStyle.Linear), {StudsOffset = Vector3.new(0,6,0)})
+	local tween2 = TweenService:Create(text, TweenInfo.new(1, Enum.EasingStyle.Linear), {TextTransparency = 1})
+	tween1:Play()
+	tween2:Play()
+	game.Debris:AddItem(billboard, 1.2)
+end
+
+-- 🧭 Tìm boss
+local function getTarget()
+	for _,v in pairs(workspace:GetDescendants()) do
+		if v:IsA("Model") and v:FindFirstChild("Humanoid") and v ~= chr and v:FindFirstChild("HumanoidRootPart") and v.Humanoid.Health > 0 then
+			if string.find(string.lower(v.Name), "boss") then
+				return v
+			end
+		end
+	end
+	for _,v in pairs(workspace:GetDescendants()) do
+		if v:IsA("Model") and v:FindFirstChild("Humanoid") and v ~= chr and v:FindFirstChild("HumanoidRootPart") and v.Humanoid.Health > 0 then
+			return v
+		end
+	end
+end
+
+-- 🔥 Attack (hiệu ứng lửa cầu vồng nhỏ trên vũ khí)
+local function attack()
+	local tool = chr:FindFirstChildOfClass("Tool")
+	if tool then
+		pcall(function() tool:Activate() end)
+
+		-- Nếu chưa có lửa thì thêm
+		if not tool:FindFirstChild("FireFX") then
+			local fire = Instance.new("ParticleEmitter")
+			fire.Name = "FireFX"
+			fire.Texture = "rbxassetid://241594419"
+			fire.Lifetime = NumberRange.new(0.35)
+			fire.Rate = 100
+			fire.Speed = NumberRange.new(6, 10)
+			fire.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.8),
+				NumberSequenceKeypoint.new(1, 0)
+			})
+			fire.Rotation = NumberRange.new(0, 360)
+			fire.RotSpeed = NumberRange.new(-100, 100)
+			fire.Acceleration = Vector3.new(0, 15, 0)
+			fire.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(1, 1)
+			})
+			fire.Enabled = true
+			fire.Parent = tool:FindFirstChildWhichIsA("BasePart") or tool
+
+			-- 🌈 Đổi màu cầu vồng chậm
+			task.spawn(function()
+				while fire.Parent do
+					local t = tick() * 0.15
+					local color = Color3.fromHSV(t % 1, 1, 1)
+					fire.Color = ColorSequence.new(color)
+					task.wait(0.1)
+				end
+			end)
+
+			game.Debris:AddItem(fire, 0.5)
+		end
+	end
+end
+
+-- ❤️ Auto Heal
+local function autoHeal()
+	if healing then return end
+	if hum.Health < 80 then
+		healing = true
+		local currentTool = chr:FindFirstChildOfClass("Tool")
+		local bandage = lp.Backpack:FindFirstChild("Bandage") or lp.Backpack:FindFirstChild("băng gạc")
+		if bandage then
+			bandage.Parent = chr
+			task.wait(0.2)
+			pcall(function() bandage:Activate() end)
+			task.wait(1)
+		end
+		if currentTool and currentTool.Parent == lp.Backpack then
+			currentTool.Parent = chr
+		end
+		healing = false
+	end
+end
+
+-- 🪙 Auto nhặt vật phẩm
+local function collectDrops(centerPos)
+	if not autoPickup then return end
+	for _, item in pairs(workspace:GetChildren()) do
+		if item:IsA("Part") or item:IsA("Model") then
+			local itemPos = item:IsA("Model") and item:GetPivot().Position or item.Position
+			if (itemPos - centerPos).Magnitude < 50 then
+				local prompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
+				if prompt then
+					pcall(function()
+						hrp.CFrame = CFrame.new(itemPos + Vector3.new(0, 3, 0))
+						task.wait(0.5)
+						fireproximityprompt(prompt, 8)
+					end)
+				elseif item:FindFirstChildWhichIsA("TouchTransmitter", true) then
+					pcall(function()
+						hrp.CFrame = CFrame.new(itemPos)
+						task.wait(0.2)
+					end)
+				end
+			end
+		end
+	end
+end
+
+-- 🚫 Noclip
+RunService.Stepped:Connect(function()
+	if noclipEnabled then
+		for _, part in pairs(chr:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+			end
+		end
+	end
+end)
+
+-- 🔁 Heartbeat
+RunService.Heartbeat:Connect(function(dt)
+	autoHeal()
+	if running and currentTarget and currentTarget:FindFirstChild("HumanoidRootPart") then
+		local targetHRP = currentTarget.HumanoidRootPart
+		local humanoid = currentTarget:FindFirstChild("Humanoid")
+		if humanoid then
+			local oldHP = lastHealth[currentTarget] or humanoid.Health
+			if humanoid.Health < oldHP then
+				local dmg = math.floor(oldHP - humanoid.Health)
+				if dmg > 0 then showDamage(currentTarget, dmg) end
+			end
+			lastHealth[currentTarget] = humanoid.Health
+		end
+		if humanoid.Health <= 0 then
+			collectDrops(targetHRP.Position)
+			running = false
+			autoAttack = false
+			currentTarget = nil
+			toggle.Text = "BẬT: Đánh Boss"
+			autoBtn.Text = "BẬT: Auto Đánh"
+			hpLabel.Text = "Máu mục tiêu: Đã chết"
+			return
+		end
+		orbitAngle = orbitAngle + speed * dt
+		local targetPos = targetHRP.Position + Vector3.new(math.cos(orbitAngle), 0, math.sin(orbitAngle)) * radius
+		local desiredCFrame = CFrame.new(targetPos, targetHRP.Position)
+		hrp.CFrame = hrp.CFrame:Lerp(desiredCFrame, 0.25)
+		hum.AutoRotate = false
+		if autoAttack then attack() end
+		hpLabel.Text = "Máu mục tiêu: " .. math.floor(humanoid.Health)
+	elseif running then
+		running = false
+		autoAttack = false
+		currentTarget = nil
+		toggle.Text = "BẬT: Đánh Boss"
+		autoBtn.Text = "BẬT: Auto Đánh"
+		hpLabel.Text = "Máu mục tiêu: Không tìm thấy"
+	end
+end)
+
+-- ⚔️ Nút điều khiển
+toggle.MouseButton1Click:Connect(function()
+	running = not running
+	if running then
+		currentTarget = getTarget()
+		toggle.Text = "TẮT: Đánh Boss"
+	else
+		toggle.Text = "BẬT: Đánh Boss"
+	end
+end)
+
+autoBtn.MouseButton1Click:Connect(function()
+	autoAttack = not autoAttack
+	autoBtn.Text = (autoAttack and "TẮT" or "BẬT") .. ": Auto Đánh"
+end)
+
+pickupBtn.MouseButton1Click:Connect(function()
+	autoPickup = not autoPickup
+	pickupBtn.Text = (autoPickup and "TẮT" or "BẬT") .. ": Auto Nhặt"
+end)
+
+noclipBtn.MouseButton1Click:Connect(function()
+	noclipEnabled = not noclipEnabled
+	noclipBtn.Text = (noclipEnabled and "TẮT" or "BẬT") .. ": Noclip"
+end)
+
+disInput.FocusLost:Connect(function()
+	radius = tonumber(disInput.Text) or radius
+end)
+spdInput.FocusLost:Connect(function()
+	speed = tonumber(spdInput.Text) or speed
+end)
